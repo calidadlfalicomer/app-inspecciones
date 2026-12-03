@@ -1,11 +1,4 @@
-Quedó la aplicación limpia, enfocada únicamente en **Higiene Personal (R.P-15.02)** y mucho más liviana. Estos son los cambios aplicados:
-
-* **Eliminado por completo:** Formulario `2. Limpieza Planta (R.P-20.05)`, alertas de frecuencia y bandeja de registros pendientes por firmar.
-* **Checklist de Higiene:** Al iniciar sesión un monitor, entra directo al formulario `R.P-15.02` sin pasos intermedios.
-* **Jefatura (Carga Histórica):** Queda exclusivo para **Lissette Dinamarca (La Florida)** y **Lilian Rojas (Quilicura)** para descargar la plantilla base y subir registros de fechas anteriores de Higiene. Además, agregué un aviso en rojo si se equivocan de contraseña para que no vuelva a quedar la pantalla en blanco.
-* **Mantenedor de Personal:** Se mantiene intacto con sus 4 opciones.
-
-En GitHub abre `app.py`, presiona **`Ctrl + A`** y **`Supr`** para vaciarlo por completo, pega este código usando el botón **Copiar** y haz **Commit changes**:
+El error ocurrió porque al pegar se copió mi explicación de texto en la línea 1 del archivo. Para evitarlo, usa el botón **Copiar** que aparece en la **esquina superior derecha dentro del recuadro de código** (no el botón de copiar del mensaje completo), selecciona todo en `app.py` (`Ctrl + A`), borra (`Supr`) y pega solo este bloque:
 
 ```python
 import streamlit as st
@@ -668,3 +661,5 @@ elif menu == "✅ Jefatura (Carga Histórica)":
 
     elif perfil_seleccionado != "--- Seleccione ---" and admin_pass != "":
         st.error("❌ Contraseña incorrecta.")
+
+```
