@@ -1,4 +1,9 @@
-El error ocurrió porque al pegar se copió mi explicación de texto en la línea 1 del archivo. Para evitarlo, usa el botón **Copiar** que aparece en la **esquina superior derecha dentro del recuadro de código** (no el botón de copiar del mensaje completo), selecciona todo en `app.py` (`Ctrl + A`), borra (`Supr`) y pega solo este bloque:
+1. Entra a tu `app.py` en GitHub (ícono del lápiz).
+2. Borra las primeras líneas de texto hasta que la **línea 1** empiece exactamente con `import streamlit as st`.
+3. Baja hasta la última línea del archivo y borra las tres comillas invertidas (`````) si quedaron pegadas al final.
+4. Haz clic en **Commit changes**.
+
+Si prefieres pegarlo de cero, **no uses el botón de copiar del mensaje completo**: usa únicamente el botón **Copiar** que está **adentro de la caja gris de abajo** (o selecciona manualmente desde `import streamlit as st` hasta el final):
 
 ```python
 import streamlit as st
