@@ -1,11 +1,3 @@
-1. Entra a tu `app.py` en GitHub (ícono del lápiz).
-2. Borra las primeras líneas de texto hasta que la **línea 1** empiece exactamente con `import streamlit as st`.
-3. Baja hasta la última línea del archivo y borra las tres comillas invertidas (`````) si quedaron pegadas al final.
-4. Haz clic en **Commit changes**.
-
-Si prefieres pegarlo de cero, **no uses el botón de copiar del mensaje completo**: usa únicamente el botón **Copiar** que está **adentro de la caja gris de abajo** (o selecciona manualmente desde `import streamlit as st` hasta el final):
-
-```python
 import streamlit as st
 import datetime
 import pandas as pd
@@ -666,5 +658,3 @@ elif menu == "✅ Jefatura (Carga Histórica)":
 
     elif perfil_seleccionado != "--- Seleccione ---" and admin_pass != "":
         st.error("❌ Contraseña incorrecta.")
-
-```
