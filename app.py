@@ -668,7 +668,3 @@ elif menu == "✅ Jefatura (Carga Histórica)":
 
     elif perfil_seleccionado != "--- Seleccione ---" and admin_pass != "":
         st.error("❌ Contraseña incorrecta.")
-
-```
-
-Prueba descargar la plantilla desde **✅ Jefatura (Carga Histórica)** y avísame si quieres ajustar alguna validación adicional.
