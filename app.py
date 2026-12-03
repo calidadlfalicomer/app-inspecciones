@@ -1,3 +1,13 @@
+Quedó la aplicación limpia, enfocada únicamente en **Higiene Personal (R.P-15.02)** y mucho más liviana. Estos son los cambios aplicados:
+
+* **Eliminado por completo:** Formulario `2. Limpieza Planta (R.P-20.05)`, alertas de frecuencia y bandeja de registros pendientes por firmar.
+* **Checklist de Higiene:** Al iniciar sesión un monitor, entra directo al formulario `R.P-15.02` sin pasos intermedios.
+* **Jefatura (Carga Histórica):** Queda exclusivo para **Lissette Dinamarca (La Florida)** y **Lilian Rojas (Quilicura)** para descargar la plantilla base y subir registros de fechas anteriores de Higiene. Además, agregué un aviso en rojo si se equivocan de contraseña para que no vuelva a quedar la pantalla en blanco.
+* **Mantenedor de Personal:** Se mantiene intacto con sus 4 opciones.
+
+En GitHub abre `app.py`, presiona **`Ctrl + A`** y **`Supr`** para vaciarlo por completo, pega este código usando el botón **Copiar** y haz **Commit changes**:
+
+```python
 import streamlit as st
 import datetime
 import pandas as pd
@@ -597,4 +607,68 @@ elif menu == "✅ Jefatura (Carga Histórica)":
                             if val_txt.lower() in ['nan', 'none', '']:
                                 errores.append(f"Fila {f_num}: {campo_txt} no puede estar vacío.")
 
-                        tiene_no
+                        tiene_no_cumple = False
+                        for p in COLUMNAS_PREGUNTAS_HIGIENE:
+                            ev = str(row[p]).strip().upper()
+                            if ev not in ['CUMPLE', 'NO CUMPLE', 'NO APLICA']:
+                                errores.append(f"Fila {f_num}: Valor inválido en {p}.")
+                            if ev == 'NO CUMPLE':
+                                tiene_no_cumple = True
+
+                        acc_val = str(row['Accion_Correctiva']).strip()
+                        if tiene_no_cumple and acc_val.lower() in ['nan', 'none', '', 'ninguna']:
+                            errores.append(f"Fila {f_num}: Falta especificar Accion_Correctiva.")
+
+                    if errores:
+                        st.error("❌ Se encontraron errores en el Excel. Corrígelos antes de subir:")
+                        for err in errores[:25]:
+                            st.write(f"- {err}")
+                        if len(errores) > 25:
+                            st.write(f"... y {len(errores) - 25} errores más.")
+                    else:
+                        st.success(f"✅ Validación perfecta: {len(df_in)} registros listos para {planta_permitida}.")
+                        st.dataframe(df_in.head(10), use_container_width=True)
+
+                        if st.button("🚀 Cargar Registros de Higiene a la Base de Datos", type="primary", key="btn_subir_hig_hist"):
+                            with st.spinner("Guardando registros históricos en Supabase..."):
+                                ids_uuid = [str(uuid.uuid4()) for _ in range(len(df_in))]
+                                df_cab = pd.DataFrame({
+                                    'id_registro': ids_uuid,
+                                    'planta': planta_permitida,
+                                    'fecha_hora': fechas_parseadas.dt.strftime('%Y-%m-%d %H:%M:%S'),
+                                    'monitor': df_in['Monitor'].astype(str).str.strip().str.upper(),
+                                    'trabajador_evaluado': df_in['Trabajador_Evaluado'].astype(str).str.strip().str.upper(),
+                                    'turno_final': df_in['Turno_Final'].astype(str).str.strip().str.upper(),
+                                    'area': df_in['Area'].astype(str).str.strip().str.upper()
+                                })
+
+                                detalles = []
+                                for idx, row in df_in.iterrows():
+                                    id_reg = ids_uuid[idx]
+                                    acc_gen = str(row['Accion_Correctiva']).strip()
+                                    if acc_gen.lower() in ['nan', 'none', '']:
+                                        acc_gen = 'Ninguna'
+                                    for p in COLUMNAS_PREGUNTAS_HIGIENE:
+                                        ev = str(row[p]).strip().upper()
+                                        detalles.append({
+                                            'id_registro': id_reg,
+                                            'parametro': p,
+                                            'evaluacion': ev,
+                                            'accion_correctiva': acc_gen if ev == 'NO CUMPLE' else 'Ninguna'
+                                        })
+
+                                df_det = pd.DataFrame(detalles)
+                                engine = create_engine(db_url)
+                                df_cab.to_sql('inspecciones_cabecera_v2', engine, if_exists='append', index=False)
+                                df_det.to_sql('inspecciones_detalle_v2', engine, if_exists='append', index=False)
+                                st.cache_data.clear()
+                            st.success(f"🎉 ¡Listo! Se cargaron {len(df_cab)} inspecciones de higiene a {planta_permitida}.")
+            except Exception as e:
+                st.error(f"❌ Error al leer o cargar el archivo: {e}")
+
+    elif perfil_seleccionado != "--- Seleccione ---" and admin_pass != "":
+        st.error("❌ Contraseña incorrecta.")
+
+```
+
+Prueba descargar la plantilla desde **✅ Jefatura (Carga Histórica)** y avísame si quieres ajustar alguna validación adicional.
