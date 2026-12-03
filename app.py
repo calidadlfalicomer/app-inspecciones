@@ -5,9 +5,25 @@ from sqlalchemy import create_engine, text
 import uuid
 import time
 import re
+import io
 
 # --- 1. CONEXIÓN A LA BASE DE DATOS ---
 db_url = "postgresql+psycopg2://postgres.gejkgyqrnmetjdguekvt:Alicomer2027%23@aws-0-us-west-2.pooler.supabase.com:5432/postgres"
+
+# --- FUNCIONES AUXILIARES PARA PLANTILLAS EXCEL ---
+def generar_excel_bytes(df_ejemplo):
+    buffer = io.BytesIO()
+    with pd.ExcelWriter(buffer, engine='openpyxl') as writer:
+        df_ejemplo.to_excel(writer, index=False, sheet_name='Plantilla')
+    return buffer.getvalue()
+
+COLUMNAS_PREGUNTAS_HIGIENE = [
+    "1_Manos_Limpias", "2_Pelo_Tomado_y_Cofia", "3_Uñas_Cortas_y_Sin_Esmalte",
+    "4_Sin_Heridas_Ni_Cortes", "5_Uniforme_Limpio_y_Buen_Estado",
+    "6_Lentes_Opticos_Buen_Estado", "7_Sin_Maquillaje_Barba_Pestañas",
+    "8_Celular_Parlante_y/o_Audifonos", "9_Joyas_y_Accesorios",
+    "10_Buen_Estado_Salud", "11_Consumo_de_Alimentos_y_bebidas"
+]
 
 # --- 2. MEMORIA DE SESIÓN ---
 if 'autenticado' not in st.session_state:
@@ -197,8 +213,8 @@ if menu == "⚙️ Mantenedor de Personal":
                     
                     if st.button("🗑️ Revocar Acceso", type="primary"):
                         with engine.begin() as conn:
-                            query = text(f"""DELETE FROM maestro_personal WHERE "Nombre" = '{nombre_real_borrar}' AND "Rol" = 'Monitor'""")
-                            conn.execute(query)
+                            query = text("""DELETE FROM maestro_personal WHERE "Nombre" = :nombre AND "Rol" = 'Monitor'""")
+                            conn.execute(query, {"nombre": nombre_real_borrar})
                         st.cache_data.clear() 
                         st.success(f"✅ Acceso revocado correctamente para {nombre_real_borrar}.")
                         time.sleep(1.5)
@@ -365,13 +381,7 @@ elif menu == "📝 Formularios Operativos":
 
             respuestas = {}
             acciones_seleccionadas = {}
-            preguntas = [
-                "1_Manos_Limpias", "2_Pelo_Tomado_y_Cofia", "3_Uñas_Cortas_y_Sin_Esmalte",
-                "4_Sin_Heridas_Ni_Cortes", "5_Uniforme_Limpio_y_Buen_Estado", 
-                "6_Lentes_Opticos_Buen_Estado", "7_Sin_Maquillaje_Barba_Pestañas", 
-                "8_Celular_Parlante_y/o_Audifonos", "9_Joyas_y_Accesorios", 
-                "10_Buen_Estado_Salud", "11_Consumo_de_Alimentos_y_bebidas"
-            ]
+            preguntas = COLUMNAS_PREGUNTAS_HIGIENE
 
             for i, pregunta in enumerate(preguntas, 1):
                 if i == 6:
@@ -504,7 +514,7 @@ elif menu == "📝 Formularios Operativos":
                                 engine = create_engine(db_url)
                                 nuevo_registro_cabecera.to_sql('limpieza_cabecera', engine, if_exists='append', index=False)
                                 df_detalles.to_sql('limpieza_detalle', engine, if_exists='append', index=False)
-                            st.success(f"✅ ¡Registro guardado exitosamente!")
+                            st.success("✅ ¡Registro guardado exitosamente!")
                             st.session_state['id_actual'] = str(uuid.uuid4())
                             st.session_state['llave_reinicio'] += 1
                             time.sleep(1.5)
@@ -514,10 +524,10 @@ elif menu == "📝 Formularios Operativos":
                                 st.error(f"❌ Error al guardar en la base de datos: {e}")
 
 # ==========================================
-# PANTALLA 3: VERIFICACIÓN JEFATURA (JERARQUÍA Y ALERTAS)
+# PANTALLA 3: VERIFICACIÓN JEFATURA (JERARQUÍA, ALERTAS Y CARGA HISTÓRICA)
 # ==========================================
 elif menu == "✅ Verificación Jefatura":
-    st.title("✅ Panel de Jefatura (R.P-20.05)")
+    st.title("✅ Panel de Jefatura (R.P-20.05 / R.P-15.02)")
     col_perfil, col_pass = st.columns(2)
     with col_perfil:
         perfil_seleccionado = st.selectbox("👤 Seleccione su Perfil:", ["--- Seleccione ---", "Lissette Dinamarca (La Florida)", "Lilian Rojas (Quilicura)", "Claudia Llaña (Corporativo)"])
@@ -534,14 +544,29 @@ elif menu == "✅ Verificación Jefatura":
 
         st.success(f"Bienvenida, {nombre_firma}. Viendo datos de: {planta_permitida}")
         st.divider()
-        tab1, tab2 = st.tabs(["🚨 Alertas de Frecuencia", "✍️ Registros Pendientes por Firmar"])
+
+        # Solo Jefas de Calidad de Planta ven la pestaña de carga histórica
+        es_jefa_planta = planta_permitida in ["La Florida", "Quilicura"]
+        if es_jefa_planta:
+            tab1, tab2, tab3 = st.tabs([
+                "🚨 Alertas de Frecuencia",
+                "✍️ Registros Pendientes por Firmar",
+                "📅 Carga de Fechas Anteriores"
+            ])
+        else:
+            tab1, tab2 = st.tabs([
+                "🚨 Alertas de Frecuencia",
+                "✍️ Registros Pendientes por Firmar"
+            ])
+            tab3 = None
         
         with tab1:
             st.subheader("Estado actual de limpieza por sector")
             try:
                 engine = create_engine(db_url)
                 query_alertas = "SELECT planta, sector, frecuencia, fecha_hora FROM limpieza_cabecera"
-                if planta_permitida != "TODAS": query_alertas += f" WHERE planta = '{planta_permitida}'"
+                if planta_permitida != "TODAS":
+                    query_alertas += f" WHERE planta = '{planta_permitida}'"
                 df_cab = pd.read_sql(query_alertas, engine)
                 if df_cab.empty:
                     st.info(f"Aún no hay registros de limpieza para {planta_permitida}.")
@@ -568,7 +593,8 @@ elif menu == "✅ Verificación Jefatura":
             try:
                 engine = create_engine(db_url)
                 query_pendientes = "SELECT * FROM limpieza_cabecera WHERE (estado_verificacion = 'Pendiente' OR estado_verificacion IS NULL)"
-                if planta_permitida != "TODAS": query_pendientes += f" AND planta = '{planta_permitida}'"
+                if planta_permitida != "TODAS":
+                    query_pendientes += f" AND planta = '{planta_permitida}'"
                 df_pendientes = pd.read_sql(query_pendientes, engine)
                 if df_pendientes.empty:
                     st.success("🎉 ¡Todo al día! No hay registros pendientes de verificación en su bandeja.")
@@ -590,16 +616,210 @@ elif menu == "✅ Verificación Jefatura":
                         if st.button(f"✍️ Firmar como: {nombre_firma}", type="primary"):
                             momento_aprobacion = pd.Timestamp.now(tz='America/Santiago').strftime("%Y-%m-%d %H:%M:%S")
                             with engine.begin() as conn:
-                                query = text(f"""
+                                query = text("""
                                     UPDATE limpieza_cabecera 
                                     SET estado_verificacion = 'Verificado', 
-                                        verificado_por = '{nombre_firma}', 
-                                        fecha_verificacion = '{momento_aprobacion}' 
-                                    WHERE id_registro = '{registro_sel}'
+                                        verificado_por = :firma, 
+                                        fecha_verificacion = :fecha 
+                                    WHERE id_registro = :id_reg
                                 """)
-                                conn.execute(query)
+                                conn.execute(query, {"firma": nombre_firma, "fecha": momento_aprobacion, "id_reg": registro_sel})
                             st.success("✅ Registro verificado y firmado correctamente.")
                             time.sleep(1.5)
                             st.rerun()
             except Exception as e:
                 st.error(f"Error cargando registros pendientes: {e}")
+
+        # --- NUEVA PESTAÑA EXCLUSIVA PARA JEFAS DE CALIDAD DE PLANTA ---
+        if es_jefa_planta and tab3 is not None:
+            with tab3:
+                st.subheader(f"📅 Carga de Registros de Fechas Anteriores — Planta {planta_permitida}")
+                st.info(f"Todos los registros que subas aquí se asignarán automáticamente a **{planta_permitida}**.")
+
+                tipo_carga = st.radio(
+                    "Seleccione el tipo de registro a cargar:",
+                    ["1. Higiene Personal (R.P-15.02)", "2. Limpieza Planta (R.P-20.05)"],
+                    horizontal=True,
+                    key="tipo_carga_historica"
+                )
+                st.divider()
+
+                # ---------------------------------------------
+                # SUB-OPCIÓN A: CARGA HISTÓRICA HIGIENE
+                # ---------------------------------------------
+                if tipo_carga == "1. Higiene Personal (R.P-15.02)":
+                    cols_higiene_req = ["Fecha_y_Hora", "Monitor", "Trabajador_Evaluado", "Turno_Final", "Area"] + COLUMNAS_PREGUNTAS_HIGIENE + ["Accion_Correctiva"]
+                    ejemplo_hig = pd.DataFrame([{
+                        "Fecha_y_Hora": "2026-11-28 08:30",
+                        "Monitor": "JUAN PEREZ",
+                        "Trabajador_Evaluado": "MARIA GONZALEZ",
+                        "Turno_Final": "A1",
+                        "Area": "MASAS",
+                        "1_Manos_Limpias": "CUMPLE",
+                        "2_Pelo_Tomado_y_Cofia": "CUMPLE",
+                        "3_Uñas_Cortas_y_Sin_Esmalte": "CUMPLE",
+                        "4_Sin_Heridas_Ni_Cortes": "CUMPLE",
+                        "5_Uniforme_Limpio_y_Buen_Estado": "CUMPLE",
+                        "6_Lentes_Opticos_Buen_Estado": "NO APLICA",
+                        "7_Sin_Maquillaje_Barba_Pestañas": "NO CUMPLE",
+                        "8_Celular_Parlante_y/o_Audifonos": "CUMPLE",
+                        "9_Joyas_y_Accesorios": "CUMPLE",
+                        "10_Buen_Estado_Salud": "CUMPLE",
+                        "11_Consumo_de_Alimentos_y_bebidas": "CUMPLE",
+                        "Accion_Correctiva": "9- Quitar maquillaje"
+                    }])
+
+                    st.download_button(
+                        label="⬇️ Descargar Plantilla Excel — Higiene (R.P-15.02)",
+                        data=generar_excel_bytes(ejemplo_hig),
+                        file_name=f"Plantilla_Higiene_{planta_permitida.replace(' ', '_')}.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    )
+
+                    archivo_hig = st.file_uploader("Subir Excel completado (Higiene):", type=["xlsx"], key="up_hig_hist")
+
+                    if archivo_hig is not None:
+                        try:
+                            df_in = pd.read_excel(archivo_hig)
+                            df_in.columns = [str(c).strip() for c in df_in.columns]
+                            faltantes = [c for c in cols_higiene_req if c not in df_in.columns]
+
+                            if faltantes:
+                                st.error(f"❌ El archivo no coincide con la plantilla. Faltan estas columnas: {', '.join(faltantes)}")
+                            elif df_in.empty:
+                                st.warning("⚠️ El archivo está vacío.")
+                            else:
+                                errores = []
+                                ahora_chile = pd.Timestamp.now(tz='America/Santiago').tz_localize(None)
+                                fechas_parseadas = pd.to_datetime(df_in['Fecha_y_Hora'], dayfirst=True, errors='coerce')
+
+                                for idx, row in df_in.iterrows():
+                                    fila_excel = idx + 2
+                                    if pd.isna(fechas_parseadas.iloc[idx]):
+                                        errores.append(f"Fila {fila_excel}: 'Fecha_y_Hora' inválida.")
+                                    elif fechas_parseadas.iloc[idx] > ahora_chile:
+                                        errores.append(f"Fila {fila_excel}: La fecha no puede ser futura.")
+
+                                    trab = str(row['Trabajador_Evaluado']).strip()
+                                    if trab.lower() in ['nan', 'none', ''] or len(trab.split()) < 2:
+                                        errores.append(f"Fila {fila_excel}: 'Trabajador_Evaluado' debe tener Nombre y Apellido.")
+
+                                    for campo_txt in ['Monitor', 'Turno_Final', 'Area']:
+                                        val_txt = str(row[campo_txt]).strip()
+                                        if val_txt.lower() in ['nan', 'none', '']:
+                                            errores.append(f"Fila {fila_excel}: '{campo_txt}' no puede estar vacío.")
+
+                                    tiene_no_cumple = False
+                                    for p in COLUMNAS_PREGUNTAS_HIGIENE:
+                                        ev = str(row[p]).strip().upper()
+                                        if ev not in ['CUMPLE', 'NO CUMPLE', 'NO APLICA']:
+                                            errores.append(f"Fila {fila_excel}: Valor inválido '{row[p]}' en '{p}' (use CUMPLE, NO CUMPLE o NO APLICA).")
+                                        if ev == 'NO CUMPLE':
+                                            tiene_no_cumple = True
+
+                                    acc_val = str(row['Accion_Correctiva']).strip()
+                                    if tiene_no_cumple and acc_val.lower() in ['nan', 'none', '', 'ninguna']:
+                                        errores.append(f"Fila {fila_excel}: Hay un 'NO CUMPLE' pero falta especificar 'Accion_Correctiva'.")
+
+                                if errores:
+                                    st.error("❌ Se encontraron errores en el Excel. Corrígelos antes de subir:")
+                                    for err in errores[:25]:
+                                        st.write(f"- {err}")
+                                    if len(errores) > 25:
+                                        st.write(f"... y {len(errores) - 25} errores más.")
+                                else:
+                                    st.success(f"✅ Validación perfecta: {len(df_in)} registros listos para cargar a **{planta_permitida}**.")
+                                    st.dataframe(df_in.head(10), use_container_width=True)
+
+                                    if st.button("🚀 Cargar Registros de Higiene a la Base de Datos", type="primary", key="btn_subir_hig_hist"):
+                                        with st.spinner("Guardando registros históricos en Supabase..."):
+                                            ids_uuid = [str(uuid.uuid4()) for _ in range(len(df_in))]
+                                            df_cab = pd.DataFrame({
+                                                'id_registro': ids_uuid,
+                                                'planta': planta_permitida,
+                                                'fecha_hora': fechas_parseadas.dt.strftime('%Y-%m-%d %H:%M:%S'),
+                                                'monitor': df_in['Monitor'].astype(str).str.strip().str.upper(),
+                                                'trabajador_evaluado': df_in['Trabajador_Evaluado'].astype(str).str.strip().str.upper(),
+                                                'turno_final': df_in['Turno_Final'].astype(str).str.strip().str.upper(),
+                                                'area': df_in['Area'].astype(str).str.strip().str.upper()
+                                            })
+
+                                            detalles = []
+                                            for idx, row in df_in.iterrows():
+                                                id_reg = ids_uuid[idx]
+                                                acc_gen = str(row['Accion_Correctiva']).strip()
+                                                if acc_gen.lower() in ['nan', 'none', '']:
+                                                    acc_gen = 'Ninguna'
+                                                for p in COLUMNAS_PREGUNTAS_HIGIENE:
+                                                    ev = str(row[p]).strip().upper()
+                                                    detalles.append({
+                                                        'id_registro': id_reg,
+                                                        'parametro': p,
+                                                        'evaluacion': ev,
+                                                        'accion_correctiva': acc_gen if ev == 'NO CUMPLE' else 'Ninguna'
+                                                    })
+
+                                            df_det = pd.DataFrame(detalles)
+                                            engine = create_engine(db_url)
+                                            df_cab.to_sql('inspecciones_cabecera_v2', engine, if_exists='append', index=False)
+                                            df_det.to_sql('inspecciones_detalle_v2', engine, if_exists='append', index=False)
+                                            st.cache_data.clear()
+                                        st.success(f"🎉 ¡Listo! Se cargaron {len(df_cab)} inspecciones de higiene a {planta_permitida}.")
+                        except Exception as e:
+                            st.error(f"❌ Error al leer o cargar el archivo: {e}")
+
+                # ---------------------------------------------
+                # SUB-OPCIÓN B: CARGA HISTÓRICA LIMPIEZA
+                # ---------------------------------------------
+                else:
+                    cols_limp_req = ["Fecha_y_Hora", "Monitor", "Sector", "Frecuencia", "Equipo", "Evaluacion", "Accion_Correctiva"]
+                    ejemplo_limp = pd.DataFrame([
+                        {
+                            "Fecha_y_Hora": "2026-11-28 14:00",
+                            "Monitor": "JUAN PEREZ",
+                            "Sector": "Masas",
+                            "Frecuencia": "Diario",
+                            "Equipo": "Mesones",
+                            "Evaluacion": "CUMPLE",
+                            "Accion_Correctiva": "Ninguna"
+                        },
+                        {
+                            "Fecha_y_Hora": "2026-11-28 14:00",
+                            "Monitor": "JUAN PEREZ",
+                            "Sector": "Masas",
+                            "Frecuencia": "Diario",
+                            "Equipo": "Balanzas",
+                            "Evaluacion": "NO CUMPLE",
+                            "Accion_Correctiva": "1- Volver a limpiar y sanitizar"
+                        }
+                    ])
+
+                    st.download_button(
+                        label="⬇️ Descargar Plantilla Excel — Limpieza (R.P-20.05)",
+                        data=generar_excel_bytes(ejemplo_limp),
+                        file_name=f"Plantilla_Limpieza_{planta_permitida.replace(' ', '_')}.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    )
+
+                    archivo_limp = st.file_uploader("Subir Excel completado (Limpieza):", type=["xlsx"], key="up_limp_hist")
+
+                    if archivo_limp is not None:
+                        try:
+                            df_in = pd.read_excel(archivo_limp)
+                            df_in.columns = [str(c).strip() for c in df_in.columns]
+                            faltantes = [c for c in cols_limp_req if c not in df_in.columns]
+
+                            if faltantes:
+                                st.error(f"❌ El archivo no coincide con la plantilla. Faltan estas columnas: {', '.join(faltantes)}")
+                            elif df_in.empty:
+                                st.warning("⚠️ El archivo está vacío.")
+                            else:
+                                errores = []
+                                ahora_chile = pd.Timestamp.now(tz='America/Santiago').tz_localize(None)
+                                fechas_parseadas = pd.to_datetime(df_in['Fecha_y_Hora'], dayfirst=True, errors='coerce')
+                                frecuencias_validas = ["Diario", "Semanal", "Quincenal", "Mensual", "Semestral"]
+
+                                for idx, row in df_in.iterrows():
+                                    fila_excel = idx + 2
+                                    if pd.isna(fechas_parseadas.iloc[idx]):
+                                        errores.append(f"Fila
